@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const SLOTS = 4;
 const SITE = (location.host + location.pathname.replace(/index\.html$/, "")).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const roomId = slot => `roomvoice-${SITE}-${slot}`;
-const VERSION = 4;
+const VERSION = 5;
 const DEAD_AFTER = 10000;
 
 // Short history for troubleshooting. Holds no addresses.
@@ -16,6 +16,12 @@ function log(text) {
   $("log").textContent = logLines.join("\n");
 }
 log(`RoomVoice ${VERSION} on ${navigator.userAgent}`);
+// Chrome's own text always says "Android 10"; this asks for the real version.
+if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues)
+  navigator.userAgentData.getHighEntropyValues(["platformVersion"]).then(v => log(`${v.platform} ${v.platformVersion}`), () => {});
+// Steps to show when phones find each other but can't talk directly.
+const showFix = on => { $("fix").hidden = !on; };
+const QUICK = 30000, STEADY = 15000; // a link lost this soon is blocked; one lasting this long is fine
 addEventListener("error", e => log("error: " + e.message));
 addEventListener("unhandledrejection", e => log("error: " + (e.reason && e.reason.message || e.reason)));
 $("copyLog").onclick = async () => {
@@ -181,9 +187,10 @@ function paintHome() {
     li.append(text, btn); return li;
   }));
   const any = find.rooms.size > 0;
+  showFix(!any && find.blocked.size > 0);
   $("startBox").hidden = any; $("looking").hidden = any;
   $("looking").textContent = find.offline ? "Can't reach the connection server. Check the internet. Retrying…"
-    : find.blocked.size ? "A room is open, but this phone can't reach it. If it's yours, use the same Wi-Fi as the mic phone. Guest Wi-Fi often blocks this, so try a hotspot."
+    : find.blocked.size ? "A room is open, but this phone can't reach it. If it's your group's room, try the steps below."
     : find.checked.size === SLOTS ? "No room is open yet. It will show up here by itself."
     : "Looking for a room on this Wi-Fi…";
 }
@@ -235,7 +242,7 @@ async function startMic() {
   watchTrack();
   mic.muted = false; mic.next = 1; mic.run++;
   paintMute();
-  show("mic"); setActive(true); startMeter();
+  showFix(false); show("mic"); setActive(true); startMeter();
   mic.name = $("roomName").value.trim();
   try { localStorage.setItem("rv-name", mic.name); } catch { /* private mode */ }
   const saved = sessionStorage.getItem("rv-slot"); // a page refresh keeps the same room
@@ -315,24 +322,22 @@ function addSpeaker(conn) {
     conn.on("error", () => mic.lookers.delete(conn));
     return;
   }
-  const link = { conn, mode: conn.metadata && conn.metadata.mode || "normal", sender: null, state: "", n: 0, ms: null, seen: Date.now() };
+  const link = { conn, since: 0, sender: null, state: "", n: 0, ms: null, seen: Date.now() };
   conn.on("open", () => {
     if (!mic.stream) return conn.close();
-    link.n = mic.next++; link.seen = Date.now();
+    link.n = mic.next++; link.seen = link.since = Date.now();
     mic.links.set(conn, link);
     conn.send({ t: "hello", n: link.n, buffer: +$("buffer").value, muted: mic.muted });
-    log(`speaker ${link.n} joined (${link.mode})`);
+    log(`speaker ${link.n} joined`);
     watchLink(conn.peerConnection, "speaker " + link.n);
-    setTimeout(() => {
-      if (mic.links.has(conn)) sendAudio(link).catch(e => log(`speaker ${link.n}: audio setup failed: ${e.message}`));
-    }, link.mode === "late" ? 8000 : 0);
+    sendAudio(link).catch(e => log(`speaker ${link.n}: audio setup failed: ${e.message}`));
     paintSpeakers();
   });
   conn.on("data", m => {
     link.seen = Date.now();
     if (m && m.t === "stats") { link.ms = Number.isFinite(m.ms) ? m.ms : null; link.state = m.state; paintSpeakers(); }
     else if (m && m.t === "answer") {
-      conn.peerConnection.setRemoteDescription({ type: "answer", sdp: link.mode === "slow" ? m.sdp : lowDelaySdp(m.sdp) })
+      conn.peerConnection.setRemoteDescription({ type: "answer", sdp: lowDelaySdp(m.sdp) })
         .then(() => log(`speaker ${link.n}: audio agreed`), e => log(`speaker ${link.n}: answer refused: ${e.message}`));
     }
   });
@@ -359,7 +364,8 @@ function dropSpeaker(conn) {
 
 function checkLinks() {
   for (const [conn, l] of [...mic.links]) {
-    if (Date.now() - l.seen > DEAD_AFTER) dropSpeaker(conn);
+    if (l.seen - l.since > STEADY) showFix(false);
+    if (Date.now() - l.seen > DEAD_AFTER) { if (l.seen - l.since < QUICK) showFix(true); dropSpeaker(conn); }
     else conn.send({ t: "ping" });
   }
   for (const c of mic.lookers) c.open ? c.send({ t: "ping" }) : mic.lookers.delete(c);
@@ -444,10 +450,7 @@ function stopMic(message) {
 $("stopMic").onclick = () => stopMic();
 
 // ---- speaker phone ----
-// If a link drops soon after connecting, the next try uses another setting; one that lasts is kept.
-// normal: audio at once, 10 ms packets. slow: 20 ms packets. late: audio 8 s after connecting.
-const MODES = ["normal", "slow", "late"];
-const spk = { peer: null, conn: null, live: false, blocked: false, mode: 0, since: 0, slot: 0, buffer: 0, run: 0, retry: null, seen: 0, tick: null, last: null, n: 0, micMuted: false };
+const spk = { peer: null, conn: null, live: false, blocked: false, since: 0, slot: 0, buffer: 0, run: 0, retry: null, seen: 0, tick: null, last: null, n: 0, micMuted: false };
 const out = $("out");
 let silence = null; // a silent stream, so the Join tap can unlock sound before the voice arrives
 
@@ -457,7 +460,7 @@ function join(slot) {
   if (!silence) silence = new AudioContext().createMediaStreamDestination().stream;
   out.srcObject = silence;
   out.play().catch(() => {}); // uses this tap, so sound is allowed later
-  show("spk"); setActive(true);
+  showFix(false); show("spk"); setActive(true);
   connect();
 }
 
@@ -466,11 +469,11 @@ function connect() {
   const run = spk.run;
   status("spkStatus", "Connecting…");
   const peer = spk.peer = new Peer(peerOptions());
-  const giveUp = setTimeout(() => fail("Can't reach the mic phone. Check both phones are on the same Wi-Fi. Retrying…"), 15000);
-  function fail(text) {
+  const giveUp = setTimeout(() => fail("Can't reach the mic phone. Retrying…", true), 15000);
+  function fail(text, silent) {
     if (run !== spk.run) return;
     log("stopped: " + text);
-    if (spk.since && Date.now() - spk.since < 30000) spk.mode = (spk.mode + 1) % MODES.length;
+    if (silent) showFix(true);
     spk.since = 0;
     closeLink();
     status("spkStatus", text, true);
@@ -478,8 +481,8 @@ function connect() {
   }
   peer.on("open", () => {
     if (run !== spk.run || spk.conn) return;
-    const conn = spk.conn = peer.connect(roomId(spk.slot), { reliable: true, metadata: { mode: MODES[spk.mode] } });
-    conn.on("open", () => { clearTimeout(giveUp); spk.seen = spk.since = Date.now(); log(`connected to the mic phone (${MODES[spk.mode]})`); status("spkStatus", "Connected. Starting sound…"); });
+    const conn = spk.conn = peer.connect(roomId(spk.slot), { reliable: true });
+    conn.on("open", () => { clearTimeout(giveUp); spk.seen = spk.since = Date.now(); log("connected to the mic phone"); status("spkStatus", "Connected. Starting sound…"); });
     watchLink(conn.peerConnection, "mic");
     conn.peerConnection.addEventListener("track", e => { if (run === spk.run) { log("voice track received"); play(new MediaStream([e.track])); } });
     conn.on("data", m => run === spk.run && onMessage(m));
@@ -493,7 +496,8 @@ function connect() {
   });
   spk.tick = setInterval(() => {
     if (!spk.conn || !spk.conn.open) return;
-    if (Date.now() - spk.seen > DEAD_AFTER) return fail("Lost the mic phone. Reconnecting…");
+    if (Date.now() - spk.seen > DEAD_AFTER) return fail("Lost the mic phone. Reconnecting…", spk.seen - spk.since < QUICK);
+    if (spk.seen - spk.since > STEADY) showFix(false);
     report();
   }, 1000);
   spk.stopTimer = () => clearTimeout(giveUp);

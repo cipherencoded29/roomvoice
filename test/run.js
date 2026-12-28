@@ -75,7 +75,7 @@ const isolate = () => { const P = window.RTCPeerConnection; window.RTCPeerConnec
     await ctx.addInitScript(spy);
     const p = await ctx.newPage(); p.on("pageerror", e => errors.push(e.message)); return p;
   }
-  const shot = (p, n) => SHOTS && part === "connect" && p.screenshot({ path: path.join(SHOTS, n + ".png"), fullPage: true });
+  const shot = (p, n) => SHOTS && ["connect", "nosecond"].includes(part) && p.screenshot({ path: path.join(SHOTS, n + ".png"), fullPage: true });
   const text = (p, id) => p.textContent("#" + id);
   const until = async (name, p, fn, arg, timeout = 20000) => { try { await p.waitForFunction(fn, arg, { timeout }); check(name, true); return true; } catch { check(name, false, await p.evaluate(() => document.querySelector("main").innerText.replace(/\s+/g, " ").slice(0, 200))); return false; } };
 
@@ -111,7 +111,10 @@ const isolate = () => { const P = window.RTCPeerConnection; window.RTCPeerConnec
     check("audio plays when only the first link works", await p.evaluate(() => spkStatus.textContent.includes("playing")), await text(p, "spkStatus"));
     check("speaker does not drop and rejoin", (await text(m, "speakers")).includes("Speaker 1"), await text(m, "speakers"));
     await p.evaluate(() => { spk.since = Date.now(); spk.seen = 0; }); // link goes dead
-    await until("a dropped link is retried with another setting and plays", p, () => /connected to the mic phone \(slow\)/.test(logLines.join()) && spkStatus.textContent.includes("playing"));
+    await until("a link that goes silent shows the fix steps", p, () => !fix.hidden);
+    await shot(p, "fix");
+    await until("the speaker then reconnects and plays", p, () => spkStatus.textContent.includes("playing"));
+    await until("the steps go away once the link is steady", p, () => fix.hidden, null, 25000);
     check("log shows the path but no addresses", await p.evaluate(() => /path host IPv4/.test(logLines.join()) && !/\d+\.\d+\.\d+\.\d+ |\.local/.test(logLines.slice(1).join(" "))), (await text(p, "log")).split("\n").filter(l => l.includes("path"))[0]);
     await browser.close(); console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED"); process.exit(failed ? 1 : 0);
   }
@@ -190,7 +193,7 @@ const isolate = () => { const P = window.RTCPeerConnection; window.RTCPeerConnec
   await until("speaker reconnects by itself", s[0], () => spkStatus.textContent.includes("playing"), null, 45000);
 
   const iso = await phone(); await iso.addInitScript(isolate); await iso.goto(HOME);
-  await until("Wi-Fi that blocks phone-to-phone links gives a clear message", iso, () => looking.textContent.includes("can't reach it"), null, 25000);
+  await until("Wi-Fi that blocks phone-to-phone links gives a clear message", iso, () => looking.textContent.includes("can't reach it") && !fix.hidden, null, 25000);
   }
   if (part === "drop") {
   // Internet loss: kill the connection server; local audio must carry on.
@@ -201,6 +204,7 @@ const isolate = () => { const P = window.RTCPeerConnection; window.RTCPeerConnec
   await mic.click("#stopMic"); await until("stopping the mic ends the session on speakers", s[0], () => homeMsg.textContent.includes("closed"));
 
   }
+  if (part === "connect") check("fix steps stay hidden when all is well", (await Promise.all([mic, ...s].map(p => p.isHidden("#fix")))).every(Boolean));
   check("no script errors", errors.length === 0, errors.join(" | "));
   await browser.close(); web.close();
   console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED"); process.exit(failed ? 1 : 0);
