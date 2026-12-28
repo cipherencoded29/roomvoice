@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RoomVoice</title>
+<meta name="description" content="One phone is the mic, the others are speakers, over your Wi-Fi.">
+<meta name="theme-color" content="#10201d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><strong>RoomVoice</strong></header>
+<main>
+  <section id="home">
+    <h1>One phone speaks. The others play it.</h1>
+    <p class="dim">Put every phone on the same Wi-Fi or hotspot.</p>
+    <ul id="rooms" aria-label="Open rooms"></ul>
+    <p id="looking" class="dim" role="status">Looking for a room on this Wi-Fi…</p>
+    <div id="startBox">
+      <label for="roomName">Room name (optional)</label>
+      <input id="roomName" maxlength="30" autocomplete="off" placeholder="My group">
+      <button id="goMic" class="big primary">Start a room as the mic</button>
+    </div>
+    <p id="homeMsg" class="msg" role="alert"></p>
+  </section>
+
+  <section id="mic" hidden>
+    <p id="micStatus" class="status" role="status">Starting…</p>
+    <div id="meter" aria-hidden="true"><i></i></div>
+    <button id="mute" class="big primary" disabled>Mute</button>
+    <h2>Speakers <span id="count">0</span></h2>
+    <ul id="speakers"></ul>
+    <p id="none" class="dim">No speakers yet. Open RoomVoice on another phone and tap Join.</p>
+    <label for="buffer">Delay or smoothness</label>
+    <select id="buffer">
+      <option value="0">Fastest</option>
+      <option value="40">Balanced</option>
+      <option value="120">Smoothest, for weak Wi-Fi</option>
+    </select>
+    <label class="check"><input type="checkbox" id="processing"> Reduce screeching and noise (may add delay)</label>
+    <details id="invite">
+      <summary>Phone doesn't have RoomVoice yet?</summary>
+      <p class="dim">Send the link or scan this once. After that, they just open RoomVoice.</p>
+      <div id="qr"></div>
+      <button id="share">Share link</button>
+    </details>
+    <button id="stopMic">Close the room</button>
+  </section>
+
+  <section id="spk" hidden>
+    <p id="spkStatus" class="status" role="status">Connecting…</p>
+    <button id="unblock" class="big primary" hidden>Tap to hear</button>
+    <div id="spkControls">
+      <label for="vol">Volume</label>
+      <input id="vol" type="range" min="0" max="100" value="100">
+      <p class="dim">Use the phone's volume buttons too.</p>
+      <button id="spkMute" class="big">Mute this speaker</button>
+    </div>
+    <p class="delay"><b id="delay">–</b><span>Wi-Fi and buffer delay. The phones' own mic and speaker delay is extra.</span></p>
+    <button id="leave">Leave</button>
+  </section>
+</main>
+<audio id="out" playsinline></audio>
+<script src="config.js"></script>
+<script src="vendor/peerjs.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
