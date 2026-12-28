@@ -1,5 +1,5 @@
 // Network first, so updates arrive; saved copy when offline.
-const CACHE = "roomvoice-v3";
+const CACHE = "roomvoice-v4";
 const FILES = ["./", "app.js", "config.js", "style.css", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "vendor/peerjs.min.js", "vendor/qrcode.js"];
 self.addEventListener("install", e => {

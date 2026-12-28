@@ -95,9 +95,10 @@ const isolate = () => { const P = window.RTCPeerConnection; window.RTCPeerConnec
     check("the first room is unaffected", await a.evaluate(open));
     await a.click("#stopMic"); await until("closing the room brings the start option back", b, () => !startBox.hidden && !home.hidden, null, 20000);
     await b.click("#goMic"); await until("another phone can then take the mic", b, open, null, 30000);
-    const cands = { "192.168.1.5": true, "10.0.0.2": true, "172.20.10.3": true, "ab-12.local": true, "fe80::1": true, "fd12:3::1": true, "2405:201:1::5": false, "49.36.1.2": false, "100.70.1.2": false, "172.32.0.1": false };
+    const cands = { "192.168.1.5": true, "10.0.0.2": true, "172.20.10.3": true, "ab-12.local": true, "fe80::1": false, "fd12:3::1": false, "2405:201:1::5": false, "49.36.1.2": false, "100.70.1.2": false, "172.32.0.1": false };
     const got = await a.evaluate(l => l.map(ip => isLocal(`candidate:1 1 udp 1 ${ip} 5000 typ host`)), Object.keys(cands));
     check("only local network addresses are used", Object.values(cands).every((v, i) => v === got[i]));
+    check("hidden IPv6 addresses are left out, IPv4 kept", await a.evaluate(() => !isLocal("candidate:1 1 udp 2113939711 ab.local 5000 typ host") && isLocal("candidate:1 1 udp 2113937151 ab.local 5000 typ host")));
     check("no script errors", errors.length === 0, errors.join(" | "));
     await browser.close(); console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED"); process.exit(failed ? 1 : 0);
   }
@@ -109,6 +110,9 @@ const isolate = () => { const P = window.RTCPeerConnection; window.RTCPeerConnec
     await p.goto(HOME); await p.click("#rooms button"); await sleep(14000);
     check("audio plays when only the first link works", await p.evaluate(() => spkStatus.textContent.includes("playing")), await text(p, "spkStatus"));
     check("speaker does not drop and rejoin", (await text(m, "speakers")).includes("Speaker 1"), await text(m, "speakers"));
+    await p.evaluate(() => { spk.since = Date.now(); spk.seen = 0; }); // link goes dead
+    await until("a dropped link is retried with another setting and plays", p, () => /connected to the mic phone \(slow\)/.test(logLines.join()) && spkStatus.textContent.includes("playing"));
+    check("log shows the path but no addresses", await p.evaluate(() => /path host IPv4/.test(logLines.join()) && !/\d+\.\d+\.\d+\.\d+ |\.local/.test(logLines.slice(1).join(" "))), (await text(p, "log")).split("\n").filter(l => l.includes("path"))[0]);
     await browser.close(); console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED"); process.exit(failed ? 1 : 0);
   }
   const mic = await phone({ permissions: ["microphone"] });
