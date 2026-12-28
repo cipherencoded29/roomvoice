@@ -2,9 +2,9 @@
 const { chromium } = require("playwright");
 const { PeerServer } = require("peer");
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os");
-const SITE = path.join(__dirname, "../docs"), SHOTS = process.env.SHOTS;
+const SITE = path.resolve(process.env.SITE || path.join(__dirname, "../docs")), SHOTS = process.env.SHOTS;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
-const PARTS = ["connect", "rooms", "timing", "controls", "recovery", "drop"], part = process.argv[2];
+const PARTS = ["connect", "rooms", "timing", "controls", "recovery", "drop", "nosecond"], part = process.argv[2];
 if (!part) { // run every part at once, each with its own browser and ports
   const { spawn } = require("child_process");
   Promise.all(PARTS.map(n => new Promise(done => {
@@ -99,6 +99,16 @@ const isolate = () => { const P = window.RTCPeerConnection; window.RTCPeerConnec
     const got = await a.evaluate(l => l.map(ip => isLocal(`candidate:1 1 udp 1 ${ip} 5000 typ host`)), Object.keys(cands));
     check("only local network addresses are used", Object.values(cands).every((v, i) => v === got[i]));
     check("no script errors", errors.length === 0, errors.join(" | "));
+    await browser.close(); console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED"); process.exit(failed ? 1 : 0);
+  }
+  if (part === "nosecond") { // seen on real phones: the first link works, any further incoming one fails
+    const m = await phone({ permissions: ["microphone"] }); await m.goto(HOME); await m.evaluate(() => startMic());
+    await until("mic opens a room", m, () => micStatus.textContent.includes("Room open"));
+    const p = await phone();
+    await p.addInitScript(() => { const P = window.RTCPeerConnection; window.RTCPeerConnection = class extends P { setRemoteDescription(d) { return d.type === "offer" && this.iceConnectionState === "new" ? Promise.reject(new Error("second link blocked")) : super.setRemoteDescription(d); } }; });
+    await p.goto(HOME); await p.click("#rooms button"); await sleep(14000);
+    check("audio plays when only the first link works", await p.evaluate(() => spkStatus.textContent.includes("playing")), await text(p, "spkStatus"));
+    check("speaker does not drop and rejoin", (await text(m, "speakers")).includes("Speaker 1"), await text(m, "speakers"));
     await browser.close(); console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED"); process.exit(failed ? 1 : 0);
   }
   const mic = await phone({ permissions: ["microphone"] });
