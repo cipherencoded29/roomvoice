@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const SLOTS = 4;
 const SITE = (location.host + location.pathname.replace(/index\.html$/, "")).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const roomId = slot => `roomvoice-${SITE}-${slot}`;
-const VERSION = 5;
+const VERSION = 6;
 const DEAD_AFTER = 10000;
 
 // Short history for troubleshooting. Holds no addresses.
@@ -18,7 +18,37 @@ function log(text) {
 log(`RoomVoice ${VERSION} on ${navigator.userAgent}`);
 // Chrome's own text always says "Android 10"; this asks for the real version.
 if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues)
-  navigator.userAgentData.getHighEntropyValues(["platformVersion"]).then(v => log(`${v.platform} ${v.platformVersion}`), () => {});
+  navigator.userAgentData.getHighEntropyValues(["platformVersion"]).then(v => {
+    log(`${v.platform} ${v.platformVersion}`);
+    if (v.platform === "Android" && parseInt(v.platformVersion) >= 17 && !store("rv-setup")) $("setup").hidden = false;
+  }, () => {});
+
+function store(key, value) { // private mode can refuse storage
+  try { return value === undefined ? localStorage.getItem(key) : localStorage.setItem(key, value); } catch { return null; }
+}
+// Also called once a direct link has lasted a while. A blocked one can still work for a second.
+function setupDone() { store("rv-setup", "1"); $("setup").hidden = true; }
+$("setupDone").onclick = setupDone;
+
+// A page can't ask for Android's "Nearby devices" permission directly. Chrome's Bluetooth
+// picker needs the same one, so opening it can bring up Android's prompt. A request to a local
+// address then lets Chrome ask for local network access. Nothing is paired and no reply is read.
+async function askNearby() {
+  const say = t => document.querySelectorAll(".askMsg").forEach(e => e.textContent = t);
+  say("If Android asks about nearby devices, tap Allow. If a list of Bluetooth devices opens, just close it.");
+  let result = "no Bluetooth here";
+  if (navigator.bluetooth) {
+    try { await navigator.bluetooth.requestDevice({ acceptAllDevices: true }); result = "closed"; }
+    catch (e) { result = `${e.name}: ${e.message}`; }
+  }
+  log("nearby devices prompt: " + result);
+  try {
+    await fetch("http://192.168.1.1/", { mode: "no-cors", credentials: "omit", cache: "no-store", targetAddressSpace: "local", signal: AbortSignal.timeout(8000) });
+    log("local request: answered");
+  } catch (e) { log("local request: " + e.name); }
+  say("Now force stop your browser and open RoomVoice again. If Android didn't ask, or it still won't connect, do it by hand in Settings.");
+}
+document.querySelectorAll(".ask").forEach(b => b.onclick = async () => { b.disabled = true; await askNearby(); b.disabled = false; });
 // Steps to show when phones find each other but can't talk directly.
 const showFix = on => { $("fix").hidden = !on; };
 const QUICK = 30000, STEADY = 15000; // a link lost this soon is blocked; one lasting this long is fine
@@ -152,8 +182,8 @@ function startFinding() {
     if (peer.disconnected || peer.destroyed) return;
     const id = roomId(slot), conn = peer.connect(id, { reliable: true, metadata: { look: true } });
     if (!conn) return;
-    let over = false, seen = 0;
-    conn.on("open", () => { if (live()) { log(`room ${slot} found`); watchLink(conn.peerConnection, "home screen"); } });
+    let over = false, seen = 0, since = 0;
+    conn.on("open", () => { if (live()) { log(`room ${slot} found`); since = Date.now(); watchLink(conn.peerConnection, "home screen"); } });
     const end = blocked => {
       if (over || !live()) return;
       over = true; empty.delete(id); clearTimeout(slow);
@@ -168,6 +198,7 @@ function startFinding() {
     conn.on("data", m => {
       if (over || !live()) return;
       seen = Date.now();
+      if (since && seen - since > STEADY) setupDone();
       if (m.t === "bye") return end(false);
       if (m.t !== "room") return;
       clearTimeout(slow); empty.delete(id); find.blocked.delete(slot);
@@ -244,7 +275,7 @@ async function startMic() {
   paintMute();
   showFix(false); show("mic"); setActive(true); startMeter();
   mic.name = $("roomName").value.trim();
-  try { localStorage.setItem("rv-name", mic.name); } catch { /* private mode */ }
+  store("rv-name", mic.name);
   const saved = sessionStorage.getItem("rv-slot"); // a page refresh keeps the same room
   openRoom(saved ? +saved : 0, saved ? 3 : 0);
   mic.timers.push(setInterval(checkLinks, 2000));
@@ -364,7 +395,7 @@ function dropSpeaker(conn) {
 
 function checkLinks() {
   for (const [conn, l] of [...mic.links]) {
-    if (l.seen - l.since > STEADY) showFix(false);
+    if (l.seen - l.since > STEADY) { showFix(false); setupDone(); }
     if (Date.now() - l.seen > DEAD_AFTER) { if (l.seen - l.since < QUICK) showFix(true); dropSpeaker(conn); }
     else conn.send({ t: "ping" });
   }
@@ -497,7 +528,7 @@ function connect() {
   spk.tick = setInterval(() => {
     if (!spk.conn || !spk.conn.open) return;
     if (Date.now() - spk.seen > DEAD_AFTER) return fail("Lost the mic phone. Reconnecting…", spk.seen - spk.since < QUICK);
-    if (spk.seen - spk.since > STEADY) showFix(false);
+    if (spk.seen - spk.since > STEADY) { showFix(false); setupDone(); }
     report();
   }, 1000);
   spk.stopTimer = () => clearTimeout(giveUp);
@@ -585,6 +616,6 @@ $("spkMute").onclick = () => {
 
 // ---- start ----
 $("goMic").onclick = startMic;
-try { $("roomName").value = localStorage.getItem("rv-name") || ""; } catch { /* private mode */ }
+$("roomName").value = store("rv-name") || "";
 startFinding();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

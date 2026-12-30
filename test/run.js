@@ -4,7 +4,7 @@ const { PeerServer } = require("peer");
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os");
 const SITE = path.resolve(process.env.SITE || path.join(__dirname, "../docs")), SHOTS = process.env.SHOTS;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
-const PARTS = ["connect", "rooms", "timing", "controls", "recovery", "drop", "nosecond"], part = process.argv[2];
+const PARTS = ["connect", "rooms", "timing", "controls", "recovery", "drop", "nosecond", "setup"], part = process.argv[2];
 if (!part) { // run every part at once, each with its own browser and ports
   const { spawn } = require("child_process");
   Promise.all(PARTS.map(n => new Promise(done => {
@@ -75,7 +75,7 @@ const isolate = () => { const P = window.RTCPeerConnection; window.RTCPeerConnec
     await ctx.addInitScript(spy);
     const p = await ctx.newPage(); p.on("pageerror", e => errors.push(e.message)); return p;
   }
-  const shot = (p, n) => SHOTS && ["connect", "nosecond"].includes(part) && p.screenshot({ path: path.join(SHOTS, n + ".png"), fullPage: true });
+  const shot = (p, n) => SHOTS && ["connect", "nosecond", "setup"].includes(part) && p.screenshot({ path: path.join(SHOTS, n + ".png"), fullPage: true });
   const text = (p, id) => p.textContent("#" + id);
   const until = async (name, p, fn, arg, timeout = 20000) => { try { await p.waitForFunction(fn, arg, { timeout }); check(name, true); return true; } catch { check(name, false, await p.evaluate(() => document.querySelector("main").innerText.replace(/\s+/g, " ").slice(0, 200))); return false; } };
 
@@ -99,6 +99,27 @@ const isolate = () => { const P = window.RTCPeerConnection; window.RTCPeerConnec
     const got = await a.evaluate(l => l.map(ip => isLocal(`candidate:1 1 udp 1 ${ip} 5000 typ host`)), Object.keys(cands));
     check("only local network addresses are used", Object.values(cands).every((v, i) => v === got[i]));
     check("hidden IPv6 addresses are left out, IPv4 kept", await a.evaluate(() => !isLocal("candidate:1 1 udp 2113939711 ab.local 5000 typ host") && isLocal("candidate:1 1 udp 2113937151 ab.local 5000 typ host")));
+    check("no script errors", errors.length === 0, errors.join(" | "));
+    await browser.close(); console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED"); process.exit(failed ? 1 : 0);
+  }
+  if (part === "setup") {
+    const android = v => { Object.defineProperty(navigator, "userAgentData", { value: { getHighEntropyValues: async () => ({ platform: "Android", platformVersion: v }) } });
+      window.__asked = []; Object.defineProperty(navigator, "bluetooth", { value: { requestDevice: async o => { __asked.push(o); throw new DOMException("User cancelled", "NotFoundError"); } } });
+      const f = window.fetch; window.fetch = (u, o) => String(u).startsWith("http://192.168") ? (__asked.push(u), Promise.reject(new TypeError("blocked"))) : f(u, o); };
+    const old = await phone(); await old.addInitScript(android, "16.0.0"); await old.goto(HOME); await sleep(500);
+    check("Android 16 is not asked to set up", await old.isHidden("#setup"));
+    const p = await phone({ permissions: ["microphone"] }); await p.addInitScript(android, "17.0.0"); await p.goto(HOME);
+    await until("Android 17 shows the one-time setup", p, () => !setup.hidden); await shot(p, "setup");
+    await p.click("#setup .ask"); await until("asking explains what to do next", p, () => document.querySelector("#setup .askMsg").textContent.includes("force stop"));
+    check("it opens the picker, then tries a local address", await p.evaluate(() => __asked.length === 2 && __asked[0].acceptAllDevices === true));
+    await p.reload(); await until("setup returns until it is done", p, () => !setup.hidden);
+    await p.click("#setupDone"); await p.reload(); await sleep(500); check("setup stays away afterwards", await p.isHidden("#setup"));
+    const m = await phone({ permissions: ["microphone"] }); await m.goto(HOME); await m.evaluate(() => startMic());
+    const q = await phone(); await q.addInitScript(android, "17.0.0"); await q.goto(HOME); await until("a room is found", q, () => document.querySelector("#rooms button"));
+    check("setup stays while the link is new", await q.isVisible("#setup"));
+    await until("setup hides by itself once a link is steady", q, () => setup.hidden, null, 25000);
+    await q.click("#rooms button"); await until("speaker plays", q, () => spkStatus.textContent.includes("playing"));
+    await m.click("#mic summary"); await q.click("#spk summary"); await shot(m, "mictips"); await shot(q, "spktips");
     check("no script errors", errors.length === 0, errors.join(" | "));
     await browser.close(); console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED"); process.exit(failed ? 1 : 0);
   }

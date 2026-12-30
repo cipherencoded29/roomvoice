@@ -25,5 +25,6 @@ ul{list-style:none;margin:0;padding:0}li{display:flex;justify-content:space-betw
 #spkControls{display:flex;flex-direction:column;gap:8px}#vol{padding:0;width:100%;accent-color:var(--acc)}
 .delay{display:flex;gap:14px;align-items:center;color:var(--dim);font-size:14px}.delay b{font-size:28px;color:var(--ink);white-space:nowrap}
 #help{margin-top:32px}#log{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;margin:0}
-#fix{margin-top:24px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}#fix h2{margin:0 0 6px}#fix ol{margin:10px 0 0;padding-left:22px}#fix li+li{margin-top:8px}
-#fix li{display:list-item;border:0;padding:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}.card h2{margin:0 0 6px}ol,.tips{margin:10px 0 0;padding-left:22px}ol li+li,.tips li+li{margin-top:8px}
+ol li,.tips li{display:list-item;border:0;padding:0}
+#fix{margin-top:24px}.tips{list-style:disc}.card button{width:100%;margin-top:12px}.card details{margin-top:12px}.askMsg{margin-top:8px}.askMsg:empty{display:none}

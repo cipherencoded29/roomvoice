@@ -17,6 +17,21 @@
   <section id="home">
     <h1>One phone speaks. The others play it.</h1>
     <p class="dim">Put every phone on the same Wi-Fi or hotspot.</p>
+    <div id="setup" class="card" hidden>
+      <h2>Set up this phone once</h2>
+      <p>Android 17 blocks phones from reaching each other until you allow it.</p>
+      <button class="ask primary">Ask for permission</button>
+      <p class="askMsg" role="status"></p>
+      <details>
+        <summary>Do it by hand</summary>
+        <ol>
+          <li>Open Settings, Apps, then your browser.</li>
+          <li>Tap Permissions, Nearby devices, Allow.</li>
+          <li>Go back, tap Force stop, then open RoomVoice again.</li>
+        </ol>
+      </details>
+      <button id="setupDone">Already allowed</button>
+    </div>
     <ul id="rooms" aria-label="Open rooms"></ul>
     <p id="looking" class="dim" role="status">Looking for a room on this Wi-Fi…</p>
     <div id="startBox">
@@ -41,6 +56,16 @@
       <option value="120">Smoothest, for weak Wi-Fi</option>
     </select>
     <label class="check"><input type="checkbox" id="processing"> Reduce screeching and noise (may add delay)</label>
+    <details>
+      <summary>Tips for the mic phone</summary>
+      <ul class="tips">
+        <li>Hold it close to your mouth.</li>
+        <li>Stand behind or beside the speakers, never in front.</li>
+        <li>Don't connect Bluetooth audio to this phone.</li>
+        <li>No shared Wi-Fi? Turn on this phone's hotspot and connect the speaker phones to it.</li>
+        <li>Turn on Do Not Disturb, turn off VPN, and keep it charging with the screen on.</li>
+      </ul>
+    </details>
     <details id="invite">
       <summary>Phone doesn't have RoomVoice yet?</summary>
       <p class="dim">Send the link or scan this once. After that, they just open RoomVoice.</p>
@@ -60,13 +85,24 @@
       <button id="spkMute" class="big">Mute this speaker</button>
     </div>
     <p class="delay"><b id="delay">–</b><span>Wi-Fi and buffer delay. The phones' own mic and speaker delay is extra.</span></p>
+    <details>
+      <summary>Tips for the speaker phone</summary>
+      <ul class="tips">
+        <li>Use a cable to a big speaker if you can. Bluetooth works but adds delay.</li>
+        <li>Connect the big speaker before you join, and test it with a song.</li>
+        <li>Start at low volume and raise it until just before it screeches.</li>
+        <li>Several speakers that echo? Use one bigger speaker instead.</li>
+        <li>Turn on Do Not Disturb, turn off VPN, and keep it charging with the screen on.</li>
+      </ul>
+    </details>
     <button id="leave">Leave</button>
   </section>
-  <div id="fix" hidden>
+  <div id="fix" class="card" hidden>
     <h2>Phones can't reach each other?</h2>
     <p>Do this on both phones:</p>
     <ol>
-      <li><b>Android 17:</b> open Settings, Apps, your browser, Permissions, Nearby devices, and choose Allow. Then force stop the browser and open RoomVoice again.</li>
+      <li><b>Android 17:</b> open Settings, Apps, your browser, Permissions, Nearby devices, and choose Allow. Then force stop the browser and open RoomVoice again.
+        <button class="ask">Or ask for permission here</button><p class="askMsg" role="status"></p></li>
       <li>Turn off any VPN, or ad blocker that runs as a VPN.</li>
       <li>Use the same Wi-Fi, not a guest network. If it still fails, turn on the mic phone's hotspot, connect the others to it, and reload RoomVoice on every phone.</li>
     </ol>
